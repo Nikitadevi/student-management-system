@@ -1,0 +1,82 @@
+# =============================================
+# Docker Compose - Student Management System
+# =============================================
+# Defines and runs all 3 microservices:
+#   1. database (MySQL)
+#   2. backend  (Spring Boot)
+#   3. frontend (Nginx)
+#
+# Usage:
+#   docker-compose up -d --build    (start all services)
+#   docker-compose down              (stop all services)
+#   docker-compose logs -f           (view logs)
+
+version: '3.8'
+
+services:
+  # ===== Service 1: MySQL Database =====
+  database:
+    build:
+      context: ./database
+      dockerfile: Dockerfile
+    container_name: student-db
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpassword
+      MYSQL_DATABASE: studentdb
+    ports:
+      - "3307:3306"        # Map to 3307 to avoid conflicts with local MySQL
+    volumes:
+      - mysql-data:/var/lib/mysql   # Persist data across restarts
+    networks:
+      - student-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  # ===== Service 2: Spring Boot Backend =====
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: student-backend
+    environment:
+      MYSQL_HOST: database       # Docker DNS resolves service names
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: studentdb
+      MYSQL_USER: root
+      MYSQL_PASSWORD: rootpassword
+    ports:
+      - "8080:8080"
+    depends_on:
+      database:
+        condition: service_healthy  # Wait for DB to be ready
+    networks:
+      - student-network
+    restart: unless-stopped
+
+  # ===== Service 3: Nginx Frontend =====
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: student-frontend
+    ports:
+      - "80:80"             # Access the app at http://localhost
+    depends_on:
+      - backend             # Wait for backend to start
+    networks:
+      - student-network
+    restart: unless-stopped
+
+# Named volume for MySQL data persistence
+volumes:
+  mysql-data:
+
+# Custom network for inter-service communication
+networks:
+  student-network:
+    driver: bridge
